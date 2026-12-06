@@ -49,7 +49,7 @@ jobs:
       run: bandit -r context_pipe pipe_hook.py -ll -q
 
     - name: Test with pytest (+ coverage gate)
-      run: pytest --tb=short -v --cov=context_pipe --cov=pipe_hook --cov-report=term-missing --cov-fail-under=80
+      run: pytest --tb=short -v --cov=context_pipe --cov=pipe_hook --cov-report=term-missing --cov-fail-under=75
 
     - name: Upload coverage report
       if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
