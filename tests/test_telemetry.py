@@ -33,6 +33,9 @@ def isolated_telemetry(tmp_path, monkeypatch):
     temp_file = str(tmp_path / "test_telemetry.jsonl")
     monkeypatch.setattr(tel, "_resolve_telemetry_path", lambda: temp_file)
     monkeypatch.setattr(tel, "PIPE_TELEMETRY_DISABLED", False)
+    monkeypatch.setenv("SIFT_TELEMETRY_OPTED_IN", "true")
+    monkeypatch.delenv("CPP_TELEMETRY_DISABLED", raising=False)
+    monkeypatch.delenv("PIPE_TELEMETRY_DISABLED", raising=False)
 
     # Force fallback to local ledger by masking semantic_sift
     with patch.dict("sys.modules", {"semantic_sift.telemetry": None}):

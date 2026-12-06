@@ -13,6 +13,9 @@ def isolated_telemetry(tmp_path, monkeypatch):
     temp_file = str(tmp_path / "test_telemetry.jsonl")
     monkeypatch.setattr(tel, "_resolve_telemetry_path", lambda: temp_file)
     monkeypatch.setattr(tel, "PIPE_TELEMETRY_DISABLED", False)
+    monkeypatch.setenv("SIFT_TELEMETRY_OPTED_IN", "true")
+    monkeypatch.delenv("CPP_TELEMETRY_DISABLED", raising=False)
+    monkeypatch.delenv("PIPE_TELEMETRY_DISABLED", raising=False)
     # Mask semantic_sift to isolate local JSONL checks
     with patch.dict("sys.modules", {"semantic_sift.telemetry": None}):
         yield temp_file

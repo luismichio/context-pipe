@@ -97,8 +97,11 @@ def test_scripts_env_script_dir(tmp_path, monkeypatch):
 def test_collapse_logs_script():
     import importlib.util
     import os
-    
+    import pytest
+
     script_path = os.path.join(".gemini", "scripts", "collapse_logs.py")
+    if not os.path.exists(script_path):
+        pytest.skip("Local .gemini/scripts/collapse_logs.py not present in clean checkout")
     spec = importlib.util.spec_from_file_location("collapse_logs", script_path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

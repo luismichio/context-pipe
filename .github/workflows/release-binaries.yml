@@ -14,10 +14,10 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             suffix: .exe
-          - os: macos-14
+          - os: macos-latest
             target: x86_64-apple-darwin
             suffix: ""
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             suffix: ""
           - os: ubuntu-latest
