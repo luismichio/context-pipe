@@ -1,6 +1,6 @@
 {
   "name": "@context-pipe/client",
-  "version": "0.5.11",
+  "version": "0.5.12",
   "description": "Client-side TypeScript port of the Context-Pipe (cpipe) pipeline engine",
   "type": "module",
   "main": "./dist/index.cjs",
