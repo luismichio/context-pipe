@@ -242,4 +242,21 @@ def test_mcp_node_sift_terminal_guard_exempt():
     _validate_nodes(nodes, allow_shell=False)
 
 
+def test_dynamic_blocks_dangerous_commands_even_with_allow_shell():
+    """S1: Dangerous commands (powershell, cmd.exe, curl, rm) must be blocked even if allow_shell=True."""
+    for dangerous in ("powershell", "powershell.exe", "pwsh", "cmd", "C:\\Windows\\System32\\cmd.exe", "curl", "rm"):
+        nodes = [{"cmd": dangerous, "args": []}, {"cmd": "semantic-sift-cli", "args": ["logs"]}]
+        with pytest.raises(ValueError, match="blocked in dynamic pipes"):
+            _validate_nodes(nodes, allow_shell=True)
+
+
+def test_dynamic_normalizes_path_and_case_for_shell_utilities():
+    """S1: Full paths and uppercase names must not bypass SHELL_UTILITY_ALLOWLIST gating."""
+    for disguised in ("/bin/sh", "/usr/bin/grep", "BASH", "Grep.exe"):
+        nodes = [{"cmd": disguised, "args": []}, {"cmd": "semantic-sift-cli", "args": ["logs"]}]
+        with pytest.raises(ValueError, match="allow_shell=True"):
+            _validate_nodes(nodes, allow_shell=False)
+
+
+
 

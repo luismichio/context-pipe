@@ -164,8 +164,12 @@ async def _resolve_safe_path(path: str, ctx: Optional[Context] = None, config_pa
         workspace_roots = [os.path.realpath(os.getcwd())]
 
     for root in workspace_roots:
-        if resolved_path.startswith(root):
-            return resolved_path
+        try:
+            if os.path.commonpath([resolved_path, root]) == root:
+                return resolved_path
+        except ValueError:
+            # Different drives on Windows — not under this root
+            continue
 
     raise PermissionError(
         f"Access denied for path: {path}. The path must be within the authorized workspace roots."
@@ -198,6 +202,15 @@ async def pipe_read_file(
 
         if not config_path:
             config_path = _find_config_upward(resolved_path)
+
+        max_bytes = int(os.environ.get("PIPE_MAX_FILE_BYTES", str(50 * 1024 * 1024)))
+        if start_line is None and end_line is None:
+            file_size = os.path.getsize(resolved_path)
+            if file_size > max_bytes:
+                return (
+                    f"Error reading file: File size ({file_size:,} bytes) exceeds safety limit "
+                    f"({max_bytes:,} bytes). Pass start_line/end_line or raise PIPE_MAX_FILE_BYTES.\n"
+                )
 
         with open(resolved_path, "r", encoding="utf-8", errors="replace") as f:
             if start_line is not None or end_line is not None:

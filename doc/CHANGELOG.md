@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Expanded `plans/ts_version_requirements.md` to include client-side browser platform parity limitations (subprocess sandboxing, MCP WS/SSE transports, virtual branching, memory-based A2A handoffs), `AbortSignal` cancellation support, error handling policies (`failFast`), and fixed formatting/syntax typos.
 
 ### Security
+- Hardened `context_pipe/dynamic.py` (`_validate_nodes`) by normalizing executable paths/case/Windows extensions and explicitly blocking dangerous binaries (`cmd`, `powershell`, `pwsh`, `curl`, `wget`, `rm`, `sudo`, `ssh`, `nc`, etc.) even when `allow_shell=True`.
+- Fixed sibling-prefix path traversal in `context_pipe/server.py` (`_resolve_safe_path`) by switching from `startswith()` to `os.path.commonpath()`, achieving parity with Rust `crates/cpipe/src/server.rs`.
+- Added `PIPE_MAX_FILE_BYTES` safety limit (default 50MB) in `pipe_read_file()` to prevent unbounded memory reads.
+- Prevented `merge_hook_json()` in `context_pipe/onboarding.py` from overwriting existing JSONC/malformed user settings files on parse errors, and escaped inline Python string literals with `repr()` in `build_runtime_hook_command()`.
+- Added Bandit security scanning and Windows/macOS runners to `.github/workflows/ci.yml`, plus an `autouse` fixture in `tests/conftest.py` to prevent live PyPI network calls during unit tests.
 - Resolved 10 Dependabot alerts in `@context-pipe/client` (`packages/cpipe-js`) by upgrading `vitest` to `^5.0.5` and `tsup` to `^9.0.0` (eliminating vulnerabilities across `tinypool`, `vitest`, `vite`, `postcss`, and `esbuild`).
 
 ### Fixed

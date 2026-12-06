@@ -143,11 +143,11 @@ def build_runtime_hook_command(env_vars: dict[str, str] | None = None) -> str:
 
     env_setup = ""
     if env_vars:
-        env_setup = "".join(f"os.environ['{k}']='{v}'; " for k, v in env_vars.items())
+        env_setup = "".join(f"os.environ[{k!r}]={v!r}; " for k, v in env_vars.items())
         env_setup = "import os; " + env_setup
 
     # We use a python inline script to set sys.path and invoke main, ensuring it's shell-agnostic
-    cmd = f'"{python_exe}" -W ignore -c "{env_setup}import sys; sys.path.insert(0, \'{root_dir_esc}\'); from context_pipe.orchestrator import main; main()" wrap'
+    cmd = f'"{python_exe}" -W ignore -c "{env_setup}import sys; sys.path.insert(0, {root_dir_esc!r}); from context_pipe.orchestrator import main; main()" wrap'
 
     # PowerShell requires the `&` call operator when the command starts with a
     # quoted path; without it the shell treats the string as a literal and raises
@@ -434,9 +434,13 @@ def merge_hook_json(path: str, hook_key: str, new_hook: dict, version: int | Non
     if os.path.exists(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+                loaded = json.load(f)
+            if not isinstance(loaded, dict):
+                return False
+            data = loaded
         except (OSError, json.JSONDecodeError):
-            pass
+            # Never overwrite an existing unreadable/JSONC settings file and wipe user config
+            return False
 
     if "hooks" not in data:
         data["hooks"] = {}

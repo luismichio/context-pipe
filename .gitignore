@@ -39,3 +39,5 @@ test_search.txt
 .sift_cache/
 .pipe_telemetry.json
 .pipe_telemetry.jsonl
+pytest-of-*/
+nul

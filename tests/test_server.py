@@ -443,4 +443,57 @@ def test_pipe_dashboard_returns_text():
     assert "Context-Pipe Dashboard" in result
     assert "pipes-list" in result
     assert "stats-list" in result
+
+
+@pytest.mark.anyio
+async def test_resolve_safe_path_rejects_sibling_prefix_traversal(tmp_path, monkeypatch):
+    """S2: Authorized root '/tmp/proj' must reject '/tmp/proj-secret/file.txt'."""
+    allowed_dir = tmp_path / "proj"
+    allowed_dir.mkdir()
+    ok_file = allowed_dir / "ok.txt"
+    ok_file.write_text("OK", encoding="utf-8")
+    sibling_dir = tmp_path / "proj-secret"
+    sibling_dir.mkdir()
+    secret_file = sibling_dir / "keys.env"
+    secret_file.write_text("SECRET=123", encoding="utf-8")
+
+    monkeypatch.setenv("PIPE_AUTHORIZED_ROOT", str(allowed_dir))
+    assert await server._resolve_safe_path(str(ok_file)) == os.path.realpath(str(ok_file))
+    with pytest.raises(PermissionError, match="Access denied"):
+        await server._resolve_safe_path(str(secret_file))
+
+
+@pytest.mark.anyio
+async def test_pipe_read_file_enforces_max_file_bytes(tmp_path, monkeypatch):
+    """S4: pipe_read_file must reject files exceeding PIPE_MAX_FILE_BYTES when no line range is given."""
+    big_file = tmp_path / "big.log"
+    big_file.write_text("x" * 2048, encoding="utf-8")
+    monkeypatch.setenv("PIPE_AUTHORIZED_ROOT", str(tmp_path))
+    monkeypatch.setenv("PIPE_MAX_FILE_BYTES", "1024")
+
+    result = await server.pipe_read_file(str(big_file))
+    assert "exceeds safety limit" in result
+
+
+def test_pipe_audit_last_empty_and_with_event():
+    """T3: pipe_audit_last handles both empty telemetry and recorded events."""
+    with patch("context_pipe.telemetry.get_recent_telemetry", return_value=[]):
+        empty_res = server.pipe_audit_last()
+    assert "No telemetry events found" in empty_res
+
+    sample = [{
+        "session_id": "s1",
+        "tool_key": "mcp:pipe_run",
+        "pipe_name": "standard-distill",
+        "original_chars": 1000,
+        "final_chars": 200,
+        "latency_ms": 12.5,
+        "platform": "Claude",
+        "agent": "default",
+    }]
+    with patch("context_pipe.telemetry.get_recent_telemetry", return_value=sample):
+        res = server.pipe_audit_last()
+    assert "mcp:pipe_run" in res
+    assert "1,000" in res or "1000" in res
+
     

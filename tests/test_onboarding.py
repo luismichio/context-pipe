@@ -555,3 +555,23 @@ def test_check_for_updates_editable_install_suggests_git_pull():
     assert "pip install -U" not in msg
 
 
+def test_merge_hook_json_does_not_overwrite_malformed_json(tmp_path):
+    """S3: Existing JSONC/malformed settings.json must NOT be wiped on parse error."""
+    settings = tmp_path / "settings.json"
+    original = '{\n  // user comment\n  "theme": "dark",\n}\n'
+    settings.write_text(original, encoding="utf-8")
+
+    changed = merge_hook_json(str(settings), "PostToolUse", {"matcher": ".*", "hooks": [{"type": "command", "command": "x"}]})
+    assert changed is False
+    assert settings.read_text(encoding="utf-8") == original
+
+
+def test_build_runtime_hook_command_escapes_apostrophe_in_env():
+    """S5: Single quotes in env_vars must be safely escaped via repr()."""
+    from context_pipe.onboarding import build_runtime_hook_command
+
+    cmd = build_runtime_hook_command({"CUSTOM_KEY": "O'Reilly"})
+    assert "os.environ['CUSTOM_KEY']=\"O'Reilly\"" in cmd or "O\\'Reilly" in cmd
+
+
+
