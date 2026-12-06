@@ -10,6 +10,7 @@ import json
 import logging
 import shutil
 from typing import Any
+from .orchestrator import get_env_with_venv_path
 
 logger = logging.getLogger(__name__)
 
@@ -86,9 +87,10 @@ def list_shadow_tools(config_path: str = "pipes.json") -> list[dict[str, Any]]:
     except Exception as exc:
         logger.debug("Could not read MCP servers from config: %s", exc)
 
-    # --- 3. Curated CLI tools on PATH ---
+    # --- 3. Curated CLI tools on PATH (including active venv bin/Scripts) ---
+    venv_path = get_env_with_venv_path().get("PATH")
     for cmd, description in _KNOWN_PATH_TOOLS.items():
-        if shutil.which(cmd) is not None:
+        if shutil.which(cmd, path=venv_path) is not None:
             tools.append(
                 {
                     "name": cmd,

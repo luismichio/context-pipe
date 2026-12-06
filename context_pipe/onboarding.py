@@ -10,17 +10,48 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any
 
 
+def _is_editable_install() -> tuple[bool, Optional[str]]:
+    """Detects whether mcp-context-pipe is installed as an editable/local clone."""
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        from importlib.metadata import distribution
+        from urllib.parse import urlparse
+        from urllib.request import url2pathname
+
+        direct_url_raw = distribution("mcp-context-pipe").read_text("direct_url.json")
+        if direct_url_raw:
+            direct_url = json.loads(direct_url_raw)
+            if direct_url.get("dir_info", {}).get("editable") is True:
+                url = direct_url.get("url", "")
+                if url.startswith("file://"):
+                    parsed = urlparse(url)
+                    local_path = url2pathname(parsed.path)
+                    # On Windows, urlparse('file:///C:/...') yields '/C:/...' -> url2pathname -> 'C:\\...'
+                    return True, local_path or repo_root
+                return True, repo_root
+    except Exception:
+        pass
+
+    if os.path.isdir(os.path.join(repo_root, ".git")):
+        return True, repo_root
+    return False, None
+
+
 def check_for_updates() -> str:
     """Checks if a newer version of Context-Pipe is available on PyPI."""
     try:
         import urllib.request
-        import json
         from . import __version__
-        req = urllib.request.Request("https://pypi.org/pypi/mcp-context-pipe/json", headers={'User-Agent': 'Mozilla/5.0'})
+
+        req = urllib.request.Request("https://pypi.org/pypi/mcp-context-pipe/json", headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=2) as response:  # nosec B310
             data = json.loads(response.read())
             latest = data["info"]["version"]
             if latest != __version__:
+                is_editable, clone_path = _is_editable_install()
+                if is_editable:
+                    location = f" in {clone_path}" if clone_path else ""
+                    return f" Update available: v{latest} (Current: v{__version__}). Editable install detected — run: git pull{location}"
                 return f" Update available: v{latest} (Current: v{__version__}). Run: pip install -U mcp-context-pipe"
     except Exception:
         pass
@@ -544,7 +575,9 @@ def inject_mandates(target_dir: str, subagents: List[str], environment: Any = "u
 
     def get_tool_mappings(env_name: str) -> dict[str, str]:
         env_lower = env_name.lower()
-        if "opencode" in env_lower:
+        if "claude" in env_lower:
+            return {"read": "Read", "search": "Grep", "list": "Glob", "web": "WebSearch/WebFetch"}
+        elif "opencode" in env_lower:
             return {"read": "read", "search": "grep", "list": "glob", "web": "websearch/webfetch"}
         elif "windsurf" in env_lower:
             return {"read": "read_file", "search": "grep_search/codebase_search", "list": "list_dir", "web": "web_search"}
@@ -560,8 +593,11 @@ def inject_mandates(target_dir: str, subagents: List[str], environment: Any = "u
             return {"read": "read_file", "search": "search_files", "list": "list_files", "web": "web_search"}
         return {"read": "view_file", "search": "grep_search", "list": "list_directory", "web": "web_search"}
 
+    agents_md_platform = next(iter(detected_envs)) if len(detected_envs) == 1 else "antigravity"
+
     target_mappings = [
-        (os.path.join(target_dir, "AGENTS.md"), "antigravity"),
+        (os.path.join(target_dir, "AGENTS.md"), agents_md_platform),
+        (os.path.join(target_dir, "CLAUDE.md"), "claude"),
         (os.path.join(target_dir, "GEMINI.md"), "gemini"),
         (os.path.join(target_dir, ".clinerules"), "cline"),
         (os.path.join(target_dir, ".cursorrules"), "cursor"),
@@ -569,13 +605,13 @@ def inject_mandates(target_dir: str, subagents: List[str], environment: Any = "u
         (os.path.join(target_dir, ".github", "copilot-instructions.md"), "vscode"),
     ]
     for sub in subagents:
-        target_mappings.append((sub, "antigravity"))
+        target_mappings.append((sub, agents_md_platform))
 
     for target, platform in target_mappings:
         if not os.path.exists(target):
             continue
 
-        tier1_text = """#  CRITICAL INSTRUCTION: FILE I/O OVERRIDE
+        tier1_text = """# CRITICAL INSTRUCTION: FILE I/O OVERRIDE
 **WARNING**: Using native file readers will flood the context window and destroy the session.
 
 - **REQUIRED**: Standard practice in this Studio is to use `pipe_read_file(path)` and `pipe_analyze_file(path)` for all large local file reads (>1KB)."""
@@ -591,14 +627,14 @@ def inject_mandates(target_dir: str, subagents: List[str], environment: Any = "u
 - NEVER read raw outputs from `{tools["web"]}` or search tools. Pipe them through `pipe_run("rerank-and-sift", raw_output)`.
 - For ANY tool output exceeding 100 lines (logs, API responses, search results), route through a context pipe before presenting to the user.
 
-## 2. Named Pipes  When to Use `pipe_run`
+## 2. Named Pipes — When to Use `pipe_run`
 - Call `list_pipes()` first to see all available named pipes in this project.
 - Use `pipe_run(pipe_name, input_text)` when:
   - A named pipe exists that matches the content type (e.g. `semantic-refinery` for code, `standard-distill` for logs).
   - You want a reproducible, audited transformation that is tracked in the Balance Sheet.
-- After every `pipe_run`, the audit header shows compression ratio and latency  include this in your response to the user.
+- After every `pipe_run`, the audit header shows compression ratio and latency — include this in your response to the user.
 
-## 3. Dynamic Pipes  When to Use `pipe_run_dynamic`
+## 3. Dynamic Pipes — When to Use `pipe_run_dynamic`
 - Use `pipe_run_dynamic(nodes_json, input_text)` when no named pipe fits and you need to compose a one-off processing graph.
 - **Workflow** (always follow this sequence):
   1. Call `pipe_list_shadow_tools()` to discover available nodes (configured pipes + PATH tools like `jq`, `rg`, `markitdown`).
@@ -606,19 +642,19 @@ def inject_mandates(target_dir: str, subagents: List[str], environment: Any = "u
   3. Call `pipe_run_dynamic(nodes_json, input_text)`.
 - **Rules**:
   - Every `nodes_json` array MUST end with `{{\"cmd\": \"semantic-sift-cli\", \"args\": [\"semantic\"]}}` or equivalent sifting node.
-  - Shell utilities (`grep`, `awk`, `jq`, `rg`, etc.) require `allow_shell=True`  only use when the final node is a sifter.
+  - Shell utilities (`grep`, `awk`, `jq`, `rg`, etc.) require `allow_shell=True` — only use when the final node is a sifter.
   - Never put shell metacharacters (`|`, `;`, `&`, `$`) in a `cmd` value - use `args` instead.
-- **Example**  extract ERROR lines then distil:
+- **Example** — extract ERROR lines then distil:
   ```json
-  [{{\"cmd\": \"grep\", \"args\": [\"ERROR\"]}}, {{\\"cmd\\": \"semantic-sift-cli\", \"args\": [\"logs\"]}}]
+  [{{\"cmd\": \"grep\", \"args\": [\"ERROR\"]}}, {{\"cmd\": \"semantic-sift-cli\", \"args\": [\"logs\"]}}]
   ```
 
-## 4. A2A Agent Handoff  When to Use `pipe_agent_handoff`
+## 4. A2A Agent Handoff — When to Use `pipe_agent_handoff`
 - ALWAYS call `pipe_agent_handoff(output, from_agent="X", to_agent="Y")` when passing one agent's output to another agent's context window.
 - This prevents context flooding at multi-agent boundaries regardless of framework (CrewAI, ADK, LangGraph, custom).
 - If you know the content type, pass `pipe_name` explicitly (e.g. `pipe_name="semantic-refinery"`). Otherwise omit it and routing is automatic.
 
-## 5. Observability  Balance Sheet
+## 5. Observability — Balance Sheet
 - Call `get_pipe_stats()` at any time to see cumulative ROI: chars saved, chars added, avg latency, total events.
 - After significant processing sessions, proactively report the Balance Sheet to the user so they can see the value delivered."""
             full_payload = f"\n{block_id}\n{tier1_text}{tier2_text}\n{block_end}\n"
@@ -1097,46 +1133,71 @@ echo '{"cancel": false}'
     return actions
 
 
-def _inject_claude(target_dir: str, cmd_str: str) -> list[str]:
-    actions = []
-    claude_paths = [
-        os.path.join(os.path.expanduser("~"), ".claude", "settings.json"),
-        os.path.join(target_dir, ".claude", "settings.json"),
-    ]
-    for c_path in claude_paths:
-        if merge_hook_json(
-            c_path, "PostToolUse", {"matcher": ".*", "hooks": [{"type": "command", "command": cmd_str}]}
-        ):
-            actions.append(f"Merged into Claude Code hooks at {c_path}.")
+def _has_context_pipe_hook(path: str, hook_key: str) -> bool:
+    """Returns True if the given JSON settings file already has a Context-Pipe hook under hook_key."""
+    if not os.path.exists(path):
+        return False
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return False
+
+    hooks_list = data.get("hooks", {}).get(hook_key, [])
+
+    def _matches(obj: Any) -> bool:
+        if isinstance(obj, dict):
+            if obj.get("name") == "context-pipe":
+                return True
+            cmd = obj.get("command")
+            if isinstance(cmd, str) and ("context_pipe.orchestrator" in cmd or "from context_pipe.orchestrator" in cmd):
+                return True
+            if "hooks" in obj and isinstance(obj["hooks"], list):
+                return any(_matches(h) for h in obj["hooks"])
+        elif isinstance(obj, list):
+            return any(_matches(item) for item in obj)
+        return False
+
+    return _matches(hooks_list)
+
+
+def _inject_single_scope_post_tool_use(
+    target_dir: str,
+    cmd_str: str,
+    dot_dir: str,
+    display_name: str,
+) -> list[str]:
+    """Merges a PostToolUse hook into user scope only, skipping if already present at project scope."""
+    actions: list[str] = []
+    user_path = os.path.join(os.path.expanduser("~"), dot_dir, "settings.json")
+    project_path = os.path.join(target_dir, dot_dir, "settings.json")
+
+    if os.path.abspath(project_path) != os.path.abspath(user_path) and _has_context_pipe_hook(
+        project_path, "PostToolUse"
+    ):
+        actions.append(
+            f"{display_name} hook already configured at project scope ({project_path}); "
+            f"skipping user scope ({user_path}) to avoid duplicate execution."
+        )
+        return actions
+
+    if merge_hook_json(
+        user_path, "PostToolUse", {"matcher": ".*", "hooks": [{"type": "command", "command": cmd_str}]}
+    ):
+        actions.append(f"Merged into {display_name} hooks at {user_path}.")
     return actions
+
+
+def _inject_claude(target_dir: str, cmd_str: str) -> list[str]:
+    return _inject_single_scope_post_tool_use(target_dir, cmd_str, ".claude", "Claude Code")
 
 
 def _inject_qwen(target_dir: str, cmd_str: str) -> list[str]:
-    actions = []
-    qwen_paths = [
-        os.path.join(os.path.expanduser("~"), ".qwen", "settings.json"),
-        os.path.join(target_dir, ".qwen", "settings.json"),
-    ]
-    for q_path in qwen_paths:
-        if merge_hook_json(
-            q_path, "PostToolUse", {"matcher": ".*", "hooks": [{"type": "command", "command": cmd_str}]}
-        ):
-            actions.append(f"Merged into Qwen CLI hooks at {q_path}.")
-    return actions
+    return _inject_single_scope_post_tool_use(target_dir, cmd_str, ".qwen", "Qwen CLI")
 
 
 def _inject_codex(target_dir: str, cmd_str: str) -> list[str]:
-    actions = []
-    codex_paths = [
-        os.path.join(os.path.expanduser("~"), ".codex", "settings.json"),
-        os.path.join(target_dir, ".codex", "settings.json"),
-    ]
-    for co_path in codex_paths:
-        if merge_hook_json(
-            co_path, "PostToolUse", {"matcher": ".*", "hooks": [{"type": "command", "command": cmd_str}]}
-        ):
-            actions.append(f"Merged into Codex CLI hooks at {co_path}.")
-    return actions
+    return _inject_single_scope_post_tool_use(target_dir, cmd_str, ".codex", "Codex CLI")
 
 
 def _inject_openclaw(target_dir: str, cmd_str: str) -> list[str]:
@@ -1523,8 +1584,16 @@ alwaysApply: false
     return actions
 
 
-def inject_hooks(target_dir: str, environment: str) -> list[str]:
-    """Automates the injection of Context-Pipe hooks into various IDEs/CLIs."""
+def inject_hooks(target_dir: str, environment: str, auto_scan: bool = False) -> list[str]:
+    """Automates the injection of Context-Pipe hooks into various IDEs/CLIs.
+
+    Args:
+        target_dir: Workspace root directory to onboard.
+        environment: Requested IDE/CLI environment name (e.g. 'Claude', 'Cursor', 'auto').
+        auto_scan: When True (or when environment is 'auto'/'all'/'unknown'), scan
+            target_dir for other IDE signatures (Project Horizon Scanning). When False
+            and an explicit environment is given, scope writes strictly to that environment.
+    """
     import json
 
     actions = []
@@ -1541,24 +1610,28 @@ def inject_hooks(target_dir: str, environment: str) -> list[str]:
     if subagents:
         actions.append(f"Discovered {len(subagents)} specialized subagents.")
 
-    # Project Horizon Scanning: Detect all active IDE signatures in target_dir
-    detected_envs = {environment.lower()}
-    if os.path.exists(os.path.join(target_dir, ".cursor")) or os.path.exists(os.path.join(target_dir, ".cursorrules")):
-        detected_envs.add("cursor")
-    if os.path.exists(os.path.join(target_dir, ".clinerules")):
-        detected_envs.add("cline")
-    if os.path.exists(os.path.join(target_dir, ".windsurfrules")):
-        detected_envs.add("windsurf")
-    if os.path.exists(os.path.join(target_dir, ".agents")):
-        detected_envs.add("antigravity")
-    if os.path.exists(os.path.join(target_dir, ".gemini")):
-        detected_envs.add("gemini")
-    if os.path.exists(os.path.join(target_dir, "opencode.json")):
-        detected_envs.add("opencode")
-    if os.path.exists(os.path.join(target_dir, ".vscode")):
-        detected_envs.add("vscode")
-    if os.path.exists(os.path.join(target_dir, ".pi")):
-        detected_envs.add("pi")
+    env_norm = environment.lower().strip()
+    should_scan = auto_scan or env_norm in {"", "auto", "all", "unknown"}
+
+    detected_envs: set[str] = set() if env_norm in {"", "auto", "all"} else {env_norm}
+    if should_scan:
+        # Project Horizon Scanning: Detect all active IDE signatures in target_dir
+        if os.path.exists(os.path.join(target_dir, ".cursor")) or os.path.exists(os.path.join(target_dir, ".cursorrules")):
+            detected_envs.add("cursor")
+        if os.path.exists(os.path.join(target_dir, ".clinerules")):
+            detected_envs.add("cline")
+        if os.path.exists(os.path.join(target_dir, ".windsurfrules")):
+            detected_envs.add("windsurf")
+        if os.path.exists(os.path.join(target_dir, ".agents")):
+            detected_envs.add("antigravity")
+        if os.path.exists(os.path.join(target_dir, ".gemini")):
+            detected_envs.add("gemini")
+        if os.path.exists(os.path.join(target_dir, "opencode.json")):
+            detected_envs.add("opencode")
+        if os.path.exists(os.path.join(target_dir, ".vscode")):
+            detected_envs.add("vscode")
+        if os.path.exists(os.path.join(target_dir, ".pi")):
+            detected_envs.add("pi")
 
     # Inject mandates with project-wide environment scanning
     mandate_actions = inject_mandates(target_dir, subagents, environment=detected_envs)
@@ -1641,13 +1714,14 @@ def main() -> None:
     target_dir = args.target_dir or os.getcwd()
     environment = args.environment
 
+    auto_scan = not environment
     if not environment:
         from .platforms import detect_client_id
 
         environment = detect_client_id()
         print(f"Auto-detected environment: {environment}")
 
-    actions = inject_hooks(target_dir, environment)
+    actions = inject_hooks(target_dir, environment, auto_scan=auto_scan)
     if not actions:
         print(f"Context-Pipe is already active or no targets found in {target_dir}.")
         return

@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resolved 10 Dependabot alerts in `@context-pipe/client` (`packages/cpipe-js`) by upgrading `vitest` to `^5.0.5` and `tsup` to `^9.0.0` (eliminating vulnerabilities across `tinypool`, `vitest`, `vite`, `postcss`, and `esbuild`).
 
 ### Fixed
+- Fixed Claude Code (and Qwen/Codex) `PostToolUse` hook duplication in `context_pipe/onboarding.py` by writing to user scope only (`~/.claude/settings.json`) and skipping if a project-scoped hook already exists.
+- Scoped `pipe_onboard` / `inject_hooks` strictly to the requested environment when `environment` is explicitly specified, running Project Horizon Scanning only on auto-detection (`auto`/`all`/omitted).
+- Added Claude Code tool mappings (`Read`, `Grep`, `Glob`, `WebSearch/WebFetch`), `CLAUDE.md` target support, and dynamic `AGENTS.md` platform resolution in `inject_mandates`.
+- Fixed malformed JSON escaping (`{\\"cmd\\": ...}`) and stripped em-dashes in the `inject_mandates` SOP template.
+- Detected editable/local-clone installs in `check_for_updates()` to recommend `git pull` instead of `pip install -U mcp-context-pipe`.
+- Updated `list_shadow_tools()` in `context_pipe/shadow.py` to resolve curated CLI tools using `get_env_with_venv_path()` so venv-installed binaries (e.g. `markitdown`) are discovered when the server is launched via absolute venv Python path.
+- Updated `doc/INTEGRATION_ENCYCLOPEDIA.md` with the accurate Claude Code MCP registration path (`~/.claude.json` / `.mcp.json` via `claude mcp add`) and `.*` hook matcher.
 - Fixed CI failure with `ruff>=0.17` by explicitly defining `[tool.ruff.lint] select = ["E4", "E7", "E9", "F"]` and adding `build` and `dist` to exclusion lists in `pyproject.toml` and `.gitignore`.
 - Constrained `mcp` dependency to `<2.0` (`mcp>=1.0,<2.0`) in `pyproject.toml` to guard against breaking changes introduced in the `mcp 2.x` SDK.
 

@@ -368,11 +368,12 @@ def pipe_onboard(environment: Optional[str] = None, target_dir: Optional[str] = 
     """
     path = target_dir or os.getcwd()
     env = environment
+    auto_scan = not env
     if not env:
         env = detect_client_id()
         logger.info(f"Auto-detected environment for onboarding: {env}")
 
-    actions = inject_hooks(path, env)
+    actions = inject_hooks(path, env, auto_scan=auto_scan)
     if not actions:
         return f"Context-Pipe is already active or no targets found in {path} (Environment: {env}).\n"
     return f"Onboarding Successful (Environment: {env}):\n" + "\n".join([f"- {a}" for a in actions])
@@ -488,7 +489,7 @@ async def pipe_run_dynamic(nodes_json: str, input_text: str, allow_shell: bool =
 
     start_t = time.time()
     try:
-        result, trace = await run_dynamic_pipe(nodes, input_text, allow_shell=allow_shell)
+        result, trace = await run_dynamic_pipe(nodes, input_text, allow_shell=allow_shell, config_path=config_path)
         latency_ms = (time.time() - start_t) * 1000
 
         platform = detect_client_id()

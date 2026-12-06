@@ -424,3 +424,134 @@ def test_inject_hooks_opencode_pipe_run_has_description(tmp_path):
     data = json.loads(oc_json.read_text())
     assert data["command"]["pipe-run"].get("description"), "pipe-run missing description"
 
+
+def test_inject_claude_writes_user_scope_only(tmp_path, monkeypatch):
+    """Gap A: Claude Code hook must be written to user scope only, not duplicated in project scope."""
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    monkeypatch.setattr("os.path.expanduser", lambda p: str(fake_home) if p == "~" else p)
+
+    with patch("context_pipe.onboarding.discover_sift_executable", return_value=None):
+        with patch("context_pipe.onboarding.check_for_updates", return_value=""):
+            actions = inject_hooks(str(project_dir), "Claude")
+
+    user_settings = fake_home / ".claude" / "settings.json"
+    project_settings = project_dir / ".claude" / "settings.json"
+    assert user_settings.exists(), "User-scope ~/.claude/settings.json should be created"
+    assert not project_settings.exists(), "Project-scope .claude/settings.json must not be created"
+    data = json.loads(user_settings.read_text(encoding="utf-8"))
+    assert len(data["hooks"]["PostToolUse"]) == 1
+    assert data["hooks"]["PostToolUse"][0]["matcher"] == ".*"
+    assert any("Claude Code" in a for a in actions)
+
+
+def test_inject_claude_skips_user_scope_when_project_hook_exists(tmp_path, monkeypatch):
+    """Gap A: If a project-scoped Claude hook already exists, skip writing user scope to avoid duplicates."""
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    project_dir = tmp_path / "project"
+    project_claude = project_dir / ".claude"
+    project_claude.mkdir(parents=True)
+    project_settings = project_claude / "settings.json"
+    project_settings.write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "PostToolUse": [
+                        {
+                            "matcher": ".*",
+                            "hooks": [{"type": "command", "command": "python -m context_pipe.orchestrator wrap"}],
+                        }
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("os.path.expanduser", lambda p: str(fake_home) if p == "~" else p)
+
+    with patch("context_pipe.onboarding.discover_sift_executable", return_value=None):
+        with patch("context_pipe.onboarding.check_for_updates", return_value=""):
+            actions = inject_hooks(str(project_dir), "Claude")
+
+    assert not (fake_home / ".claude" / "settings.json").exists()
+    assert any("already configured at project scope" in a for a in actions)
+
+
+def test_inject_hooks_explicit_env_does_not_scan_other_envs(tmp_path, monkeypatch):
+    """Gap B: Explicit environment='Claude' must not modify Cursor, Antigravity, or OpenCode configs."""
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    project_dir = tmp_path / "project"
+    (project_dir / ".cursor").mkdir(parents=True)
+    (project_dir / ".agents").mkdir(parents=True)
+    oc_json = project_dir / "opencode.json"
+    original_oc = json.dumps({"mcp": {}, "command": {}})
+    oc_json.write_text(original_oc, encoding="utf-8")
+    monkeypatch.setattr("os.path.expanduser", lambda p: str(fake_home) if p == "~" else p)
+
+    with patch("context_pipe.onboarding.discover_sift_executable", return_value=None):
+        with patch("context_pipe.onboarding.check_for_updates", return_value=""):
+            inject_hooks(str(project_dir), "Claude")
+
+    assert not (project_dir / ".cursor" / "rules").exists()
+    assert not (project_dir / ".agents" / "rules").exists()
+    assert oc_json.read_text(encoding="utf-8") == original_oc
+
+
+def test_inject_hooks_auto_scan_detects_other_envs(tmp_path):
+    """Gap B: When auto_scan=True, Project Horizon Scanning detects sibling IDE configs."""
+    oc_json = tmp_path / "opencode.json"
+    oc_json.write_text(json.dumps({"mcp": {}, "command": {}}), encoding="utf-8")
+
+    with patch("context_pipe.onboarding.discover_sift_executable", return_value=None):
+        with patch("context_pipe.onboarding.check_for_updates", return_value=""):
+            inject_hooks(str(tmp_path), "unknown", auto_scan=True)
+
+    data = json.loads(oc_json.read_text(encoding="utf-8"))
+    assert "context-pipe" in data["mcp"]
+
+
+def test_inject_mandates_sop_json_example_is_valid_and_uses_env_tools(tmp_path):
+    """Gap C & D: SOP template must emit valid JSON and use the target environment's tool names."""
+    import re as _re
+
+    agents_md = tmp_path / "AGENTS.md"
+    agents_md.write_text("# Project\n", encoding="utf-8")
+
+    inject_mandates(str(tmp_path), [], environment="OpenCode")
+    content = agents_md.read_text(encoding="utf-8")
+
+    # Gap C: OpenCode tools, not hardcoded Antigravity 'view_file'
+    assert "`read`, `grep`, `glob`" in content
+    assert "`view_file`" not in content
+
+    # Gap D: JSON example in fenced block must parse cleanly
+    match = _re.search(r"```json\s*(.*?)\s*```", content, _re.DOTALL)
+    assert match is not None, "Expected ```json example block in SOP"
+    parsed = json.loads(match.group(1))
+    assert isinstance(parsed, list) and len(parsed) == 2
+    assert parsed[1]["cmd"] == "semantic-sift-cli"
+    assert "## 2. Named Pipes — When to Use" in content
+
+
+def test_check_for_updates_editable_install_suggests_git_pull():
+    """Gap E: Editable installs should recommend git pull rather than pip install -U."""
+    from unittest.mock import MagicMock
+    from context_pipe.onboarding import check_for_updates
+
+    fake_resp = MagicMock()
+    fake_resp.__enter__.return_value = fake_resp
+    fake_resp.read.return_value = json.dumps({"info": {"version": "99.0.0"}}).encode("utf-8")
+
+    with patch("urllib.request.urlopen", return_value=fake_resp):
+        with patch("context_pipe.onboarding._is_editable_install", return_value=(True, "/tmp/context-pipe")):
+            msg = check_for_updates()
+
+    assert "git pull" in msg
+    assert "/tmp/context-pipe" in msg
+    assert "pip install -U" not in msg
+
+

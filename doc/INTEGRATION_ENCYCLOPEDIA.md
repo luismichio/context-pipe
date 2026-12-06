@@ -15,8 +15,8 @@ These environments have dedicated logic implemented in `pipe_hook.py` for payloa
     *   **Architecture**: Native platform event hooks (`AfterTool`, `PreCompress`). 
     *   **Support**: Full support for standard piping and lifecycle "Compaction" events.
 *   **Claude Code, Qwen CLI & Codex CLI**:
-    *   **Architecture**: `PostToolUse` deterministic shell command execution with regex matching (`mcp__.*__.*`).
-    *   **Support**: Injected into `~/.claude/settings.json`, `~/.qwen/settings.json`, or `~/.codex/settings.json`.
+    *   **Architecture**: `PostToolUse` deterministic shell command execution with regex matching (`.*`) for adaptive gating and sifting across both native and MCP tools.
+    *   **Support**: Injected at user scope (`~/.claude/settings.json`, `~/.qwen/settings.json`, or `~/.codex/settings.json`), skipping user scope if a project-scoped hook is already configured.
 *   **VS Code (Copilot)**:
     *   **Architecture**: `PostToolUse` shell command execution.
     *   **Support**: Injected into `.github/hooks/context-pipe.json`.
@@ -39,7 +39,7 @@ To install the Context-Pipe server, find your software in the matrix below and c
 | Software | Configuration Path | Target Key | Expected Schema |
 | :--- | :--- | :--- | :--- |
 | **Claude Desktop** | Win: `%APPDATA%\Claude\claude_desktop_config.json` / Mac: `~/Library/Application Support/Claude/claude_desktop_config.json` | `mcpServers` | **A** (Standard) |
-| **Claude Code** | `~/.claude/settings.json` | `mcp_servers` | **A** (Standard) |
+| **Claude Code** | `~/.claude.json` (user) or `.mcp.json` (project) via `claude mcp add` | `mcpServers` | **A** (Standard) |
 | **Qwen CLI** | `~/.qwen/settings.json` | `mcp_servers` | **A** (Standard) |
 | **Codex CLI** | `~/.codex/mcp-config.json` | `mcpServers` | **A** (Standard) |
 | **Continue.dev** | `~/.continue/config.json` | `mcpServers` | **D** (Unified) |
